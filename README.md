@@ -157,6 +157,32 @@ ssh root@<TV_IP> "cat /tmp/lg-spy-killer.log"
 
 ---
 
+## Advanced Techniques (In Development)
+
+Based on research from Apple Siri and embedded systems security practices, we are developing the following techniques to achieve **permanent protection** on webOS's immutable filesystem:
+
+### OverlayFS (Union Mounting)
+Mount a writable "upper" directory (USB drive or writable partition) over the read-only root filesystem. This allows us to "replace" spy binaries without actually modifying the underlying read-only filesystem. Changes persist across reboots.
+
+**Status:** Investigating kernel support on webOS (`zcat /proc/config.gz | grep OVERLAY_FS`)
+
+### LD_PRELOAD Interception
+Instead of killing spy services, inject a custom shared library via `LD_PRELOAD` that hooks `connect()` and `getaddrinfo()` calls. This blocks the services from reaching LG's hardcoded DNS servers (8.8.8.8, 8.8.4.4) while allowing them to "run" normally.
+
+**Status:** In development
+
+### Init Script Hijacking
+Our devtmpfs unmount + systemctl kill technique is a form of init script hijacking. We are formalizing this into a proper boot script that runs BEFORE spy services initialize.
+
+**Status:** Working prototype (`lg-spy-killer.sh`)
+
+### Service Masking (systemd)
+If webOS uses systemd, we can mask spy services by symlinking their unit files to `/dev/null`. If unit files are read-only, we can use bind mounts to overlay masked versions.
+
+**Status:** Investigating init system (systemd vs SysVinit vs custom)
+
+---
+
 ## Contributing
 
 Contributions welcome. Please:
