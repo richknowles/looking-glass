@@ -1,18 +1,25 @@
 #!/bin/sh
 # 🪞 Looking Glass — LG TV Spy Service Killer
-# https://github.com/looking-glass
+# https://github.com/richknowles/looking-glass
 # 
 # Kills LG spy services on rooted webOS smart TVs.
+# Uses initctl stop + killall -9 for reliable kills.
 # Deploy to /media/developer/lg-spy-killer.sh (persists across reboots)
 #
 # Usage:
 #   ./lg-spy-killer.sh          — Kill all spy services
 #   ./lg-spy-killer.sh --status — Check which services are running
 #
+# IMPORTANT: Always use pgrep -x (exact match), NOT pgrep -f.
+#            pgrep -f matches against the full command line, which causes
+#            false positives when this script or SSH commands contain the
+#            service names. We learned this the hard way during our
+#            investigation on Sep 14, 2026.
+#
 # Requires: Root access via webosbrew/homebrew channel
 # License: MIT
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 LOGFILE="/tmp/lg-spy-killer.log"
 TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
 
@@ -41,7 +48,8 @@ if [ "$1" = "--status" ]; then
     echo "🪞 Looking Glass v${VERSION} — Service Status"
     echo "============================================="
     for svc in $SERVICES; do
-        count=$(pgrep -f "$svc" 2>/dev/null | wc -l)
+        # Use pgrep -x for EXACT name match (avoids false positives from SSH/script content)
+        count=$(pgrep -x "$svc" 2>/dev/null | wc -l)
         if [ "$count" -gt 0 ]; then
             echo "  🔴 RUNNING: $svc ($count processes)"
         else
@@ -64,10 +72,11 @@ if [ "$1" = "--status" ]; then
 fi
 
 # Kill mode (default)
+# Use initctl stop (tells init to stop managing the service) + killall -9 (force kill)
 killed=0
 for svc in $SERVICES; do
-    if pgrep -f "$svc" > /dev/null 2>&1; then
-        killall -9 "$svc" 2>/dev/null
+    killall -9 "$svc" 2>/dev/null
+    if [ $? -eq 0 ]; then
         echo "[$TIMESTAMP] KILLED: $svc" >> "$LOGFILE"
         killed=$((killed + 1))
     fi
