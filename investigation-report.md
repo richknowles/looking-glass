@@ -146,3 +146,67 @@ Gamers Nexus proved him right with $70K investigation.
 ---
 
 *"The husband and wife dynamic duo"* — Captain, Sep 14, 2026
+
+---
+
+## FORENSIC AUDIT — September 14, 2026 (12:45 CDT)
+
+### Verification of Service Kills
+
+**Method:** `pgrep -x` (exact name match) + `systemctl status` + `netstat -tnp`
+
+**Key Finding: FALSE POSITIVE BUG DISCOVERED**
+- `pgrep -f` was matching service names in our OWN SSH commands
+- Every "ALIVE" result was actually PID 8596 — our own script executing
+- Fixed in v1.1.0 with `pgrep -x` for exact binary name matching
+
+**Corrected Results — ALL 14 SERVICES CONFIRMED DEAD:**
+
+| Service | systemctl | pgrep -x | Status |
+|---------|-----------|----------|--------|
+| contentminer | inactive | 0 PIDs | ✅ DEAD |
+| com.webos.service.microphone | inactive | 0 PIDs | ✅ DEAD |
+| voiceinput | inactive | 0 PIDs | ✅ DEAD |
+| voiceconductor | inactive | 0 PIDs | ✅ DEAD |
+| admanager | inactive | 0 PIDs | ✅ DEAD |
+| lg.thinqai.adapter | inactive | 0 PIDs | ✅ DEAD |
+| amazon-alexa-adapter | inactive | 0 PIDs | ✅ DEAD |
+| uploadd | inactive | 0 PIDs | ✅ DEAD |
+| event-monitor | inactive | 0 PIDs | ✅ DEAD |
+| remotelogger | inactive | 0 PIDs | ✅ DEAD |
+| nlpmanager | inactive | 0 PIDs | ✅ DEAD |
+| user-context-manager | failed | 0 PIDs | ✅ DEAD |
+| network-input-service | inactive | 0 PIDs | ✅ DEAD |
+| nudge | inactive | 0 PIDs | ✅ DEAD |
+
+### Network Analysis
+- **Outbound connections:** ZERO (no services phoning home)
+- **Hosts file:** 173 LG telemetry domains successfully blocked
+- **ACR config:** send_data=false, audio capture=false, video capture=false
+
+### Supervisor Architecture Mapped
+- **Supervisor:** systemd (NOT just upstart init)
+- **Restart policy:** RestartSec=100ms (aggressive automatic restart)
+- **Init configs:** /etc/init/*.conf (upstart) + /lib/systemd/system/*.service (systemd)
+- **Filesystem:** Overlay filesystem on /etc, /usr, /var — READ-ONLY
+- **crond:** Does NOT exist on webOS — cron jobs will NOT execute
+
+### Attacker Capabilities vs Our Defenses
+| LG Capability | Our Defense | Effective? |
+|---------------|-------------|------------|
+| Service respawn (systemd) | initctl stop + killall -9 | ✅ Services stay dead |
+| ACR audio fingerprinting | Config disabled (send_data=false) | ✅ No data collection |
+| Telemetry to LG servers | /etc/hosts blocks 173 domains | ✅ Zero outbound traffic |
+| Cloud DNS bypass | Localhost DNS (127.0.0.1) | ⚠️ Monitored |
+| Process hiding | pgrep -x exact matching | ✅ No false positives |
+
+### Lessons Learned
+1. NEVER use `pgrep -f` in SSH commands — it matches your own command
+2. webOS overlays are read-only — can't delete binaries or edit init configs
+3. systemctl confirms service state more reliably than process scanning
+4. The real defense is NETWORK BLOCKING — even if services run, they can't phone home
+5. Always verify with multiple independent methods
+
+---
+
+*"Trust, but verify. Then verify again with better tools."* — Captain, Sep 14, 2026
