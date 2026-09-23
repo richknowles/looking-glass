@@ -62,7 +62,14 @@ Disables Automatic Content Recognition:
 - ACR/analytics endpoints
 - Regional LG data collection servers
 
-### 4. Investigation Report (`investigation-report.md`)
+### 4. Background Daemon (`lg-spy-daemon.sh`)
+A persistent background process that kills spy services every 15 seconds:
+- **Double-tap strategy:** Kill → 2s pause → kill again → 13s wait
+- **No cron required:** webOS lacks `crond`, so the daemon approach is necessary
+- **Survives respawns:** Even services with read-only init configs are killed repeatedly
+- **Hosts blocklist synergy:** Services that respawn between kills can't phone home (173 domains blocked)
+
+### 5. Investigation Report (`investigation-report.md`)
 Full forensic findings from our September 14, 2026 investigation.
 
 ---
@@ -80,20 +87,29 @@ Full forensic findings from our September 14, 2026 investigation.
 ### Quick Install (SSH)
 
 ```bash
-# Copy the script to your TV
+# Copy BOTH scripts to your TV
 scp lg-spy-killer.sh root@<TV_IP>:/media/developer/lg-spy-killer.sh
+scp lg-spy-daemon.sh root@<TV_IP>:/media/developer/lg-spy-daemon.sh
 
-# Make it executable
-ssh root@<TV_IP> "chmod +x /media/developer/lg-spy-killer.sh"
+# Make them executable
+ssh root@<TV_IP> "chmod +x /media/developer/lg-spy-killer.sh /media/developer/lg-spy-daemon.sh"
 
-# Add to webosbrew startup (runs on every boot)
-ssh root@<TV_IP> "echo '/media/developer/lg-spy-killer.sh &' >> /media/developer/apps/usr/palm/services/org.webosbrew.hbchannel.service/startup.sh"
-
-# Set up cron job (runs every 5 minutes)
-ssh root@<TV_IP> "echo '*/5 * * * * /media/developer/lg-spy-killer.sh' > /var/spool/cron/crontabs/root"
+# Add daemon to webosbrew startup (runs on every boot)
+ssh root@<TV_IP> "echo '/media/developer/lg-spy-daemon.sh &' >> /media/developer/apps/usr/palm/services/org.webosbrew.hbchannel.service/startup.sh"
 
 # Run it now
-ssh root@<TV_IP> "/media/developer/lg-spy-killer.sh"
+ssh root@<TV_IP> "nohup /media/developer/lg-spy-daemon.sh > /dev/null 2>&1 &"
+```
+
+**Why the daemon instead of cron?**
+
+webOS does not ship with `crond`. The `busybox` binary on LG TVs is compiled without cron support, so the traditional `crontab` approach silently fails — the job sits in the crontab file but never executes. The daemon (`lg-spy-daemon.sh`) runs as a persistent background process instead, killing spy services every 15 seconds with a double-tap strategy (kill → 2s pause → kill again → 13s wait).
+
+**Legacy cron install (if your webOS build has crond):**
+
+```bash
+# Set up cron job (runs every 5 minutes)
+ssh root@<TV_IP> "echo '*/5 * * * * /media/developer/lg-spy-killer.sh' > /var/spool/cron/crontabs/root"
 ```
 
 ### Disable ACR
@@ -138,12 +154,12 @@ ssh root@<TV_IP> "cat /tmp/lg-spy-killer.log"
 
 ## How It Works
 
-1. **On Boot:** webosbrew startup script runs `lg-spy-killer.sh`, killing all spy services immediately
-2. **Every 5 Minutes:** Cron job kills any services that respawned
-3. **Network Level:** Hosts file blocks 173+ LG telemetry domains, preventing phone-home even if services run
+1. **On Boot:** webosbrew startup script runs `lg-spy-daemon.sh`, which starts the kill loop
+2. **Every 15 Seconds:** Daemon runs `lg-spy-killer.sh` with a double-tap (kill → 2s → kill again)
+3. **Network Level:** Hosts file blocks 173+ LG telemetry domains, preventing phone-home even if services briefly respawn
 4. **ACR Disabled:** Audio/video fingerprinting turned off at the config level
 
-**Note:** Some services (`user-context-manager`, `nudge`, `network-input-service`) have read-only init configs and will respawn. The cron job and hosts file ensure they can't collect or send data.
+**Note:** Some services (`user-context-manager`, `nudge`, `network-input-service`) have read-only init configs and will respawn. The daemon and hosts file ensure they can't collect or send data — they exist in a constant state of death and resurrection, unable to do anything useful.
 
 ---
 
@@ -152,6 +168,7 @@ ssh root@<TV_IP> "cat /tmp/lg-spy-killer.log"
 - Requires root access (via webosbrew)
 - `/etc/init` is read-only on webOS — can't permanently disable all services
 - `/tmp` is wiped on reboot — logs don't persist
+- **`crond` is not available on webOS** — the `busybox` binary is compiled without cron support, so the daemon script (`lg-spy-daemon.sh`) must be used instead
 - Hosts file may be overwritten by LG updates (block updates with the hosts blocklist)
 - This is a mitigation, not a complete solution — consider network-level blocking (Pi-hole, AdGuard)
 
@@ -203,6 +220,7 @@ LG's own privacy policy acknowledges data collection. This tool simply helps you
 ## Credits
 
 - **Investigation:** Captain & Oz (The Dynamic Duo)
+- **Daemon Architecture:** Captain & Oz — solving the "no crond on webOS" problem with a persistent background kill loop
 - **Inspired by:** [Gamers Nexus investigation](https://www.youtube.com/watch?v=6IFVTcM28KA)
 - **Root access:** [webosbrew](https://github.com/webosbrew/webos-homebrew-channel)
 
