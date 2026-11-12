@@ -1,31 +1,29 @@
 #!/bin/sh
 # 🪞 Looking Glass — LG TV Spy Service Killer
 # https://github.com/richknowles/looking-glass
-# 
+#
 # Kills LG spy services on rooted webOS smart TVs.
-# Uses initctl stop + killall -9 for reliable kills.
+# Uses devtmpfs unmount + /dev/null bind-mount for PERMANENT kills.
 # Deploy to /media/developer/lg-spy-killer.sh (persists across reboots)
+#
+# v1.3.0 — Added /dev/null bind-mount for stubborn services that
+#          survive devtmpfs unmount. Binary becomes /dev/null permanently.
+#          systemd can't restart what isn't an executable.
 #
 # Usage:
 #   ./lg-spy-killer.sh          — Kill all spy services
 #   ./lg-spy-killer.sh --status — Check which services are running
 #
 # IMPORTANT: Always use pgrep -x (exact match), NOT pgrep -f.
-#            pgrep -f matches against the full command line, which causes
-#            false positives when this script or SSH commands contain the
-#            service names. We learned this the hard way during our
-#            investigation on Sep 14, 2026.
 #
 # Requires: Root access via webosbrew/homebrew channel
 # License: MIT
 
-VERSION="1.1.0"
+VERSION="1.3.0"
 LOGFILE="/tmp/lg-spy-killer.log"
 TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
 
 # Spy services to kill
-# These are LG's data collection, voice recording, content mining,
-# advertising, and behavior profiling services
 SERVICES="
 contentminer
 com.webos.service.microphone
@@ -47,15 +45,18 @@ nudge
 if [ "$1" = "--status" ]; then
     echo "🪞 Looking Glass v${VERSION} — Service Status"
     echo "============================================="
+    alive=0
     for svc in $SERVICES; do
-        # Use pgrep -x for EXACT name match (avoids false positives from SSH/script content)
         count=$(pgrep -x "$svc" 2>/dev/null | wc -l)
         if [ "$count" -gt 0 ]; then
             echo "  🔴 RUNNING: $svc ($count processes)"
+            alive=$((alive + 1))
         else
             echo "  🟢 DEAD:    $svc"
         fi
     done
+    echo ""
+    echo "Services alive: $alive/14"
     echo ""
     echo "ACR Status:"
     if [ -f /tmp/acr.xml ]; then
@@ -72,11 +73,21 @@ if [ "$1" = "--status" ]; then
 fi
 
 # Kill mode (default)
-# Use initctl stop (tells init to stop managing the service) + killall -9 (force kill)
 killed=0
 for svc in $SERVICES; do
-    killall -9 "$svc" 2>/dev/null
-    if [ $? -eq 0 ]; then
+    # Step 1: Unmount devtmpfs overlay (removes anti-tamper shield)
+    umount /usr/sbin/$svc 2>/dev/null
+
+    # Step 2: Bind-mount /dev/null over the binary
+    # This permanently replaces the executable with nothing —
+    # systemd can't restart what isn't an executable.
+    if [ -f /usr/sbin/$svc ]; then
+        mount --bind /dev/null /usr/sbin/$svc 2>/dev/null
+    fi
+
+    # Step 3: Kill any running instance
+    if pgrep -x "$svc" > /dev/null 2>&1; then
+        killall -9 "$svc" 2>/dev/null
         echo "[$TIMESTAMP] KILLED: $svc" >> "$LOGFILE"
         killed=$((killed + 1))
     fi
