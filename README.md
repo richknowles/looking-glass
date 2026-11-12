@@ -51,10 +51,12 @@ Kills 14 LG spy services that run in the background:
 | `nudge` | Push notification tracking |
 
 ### 2. ACR Disable Script (`disable-acr.sh`)
-Disables Automatic Content Recognition:
+Disables Automatic Content Recognition (Alphonso audio fingerprinting):
 - Sets `ACR_On="false"`
 - Sets `send_data="false"`
 - Disables audio and video capture
+- Backs up original config before modifying
+- Added to webosbrew startup hook (re-applies after every boot, since `/tmp` is ephemeral)
 
 ### 3. Hosts Blocklist (`lg-hosts-blocklist.txt`)
 173+ LG telemetry domains blocked via `/etc/hosts`, including:
