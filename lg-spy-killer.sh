@@ -10,16 +10,24 @@
 #          survive devtmpfs unmount. Binary becomes /dev/null permanently.
 #          systemd can't restart what isn't an executable.
 #
+# v1.3.1 — Long-name fix by Lucy (Dec 17, 2026): pgrep -x matches the
+#          15-char truncated comm name, so services with longer names
+#          (com.webos.service.microphone, lg.thinqai.adapter,
+#          amazon-alexa-adapter, network-input-service) were never
+#          matched, never killed, and reported DEAD while running.
+#          Now matches the full /usr/sbin/ path with anchored pgrep -f.
+#
 # Usage:
 #   ./lg-spy-killer.sh          — Kill all spy services
 #   ./lg-spy-killer.sh --status — Check which services are running
 #
-# IMPORTANT: Always use pgrep -x (exact match), NOT pgrep -f.
+# IMPORTANT: Use anchored pgrep -f "^/usr/sbin/$svc". pgrep -x misses
+# names longer than 15 chars (comm truncation) — see v1.3.1 note above.
 #
 # Requires: Root access via webosbrew/homebrew channel
 # License: MIT
 
-VERSION="1.3.0"
+VERSION="1.3.1"
 LOGFILE="/tmp/lg-spy-killer.log"
 TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
 
@@ -47,7 +55,7 @@ if [ "$1" = "--status" ]; then
     echo "============================================="
     alive=0
     for svc in $SERVICES; do
-        count=$(pgrep -x "$svc" 2>/dev/null | wc -l)
+        count=$(pgrep -f "^/usr/sbin/$svc" 2>/dev/null | wc -l)
         if [ "$count" -gt 0 ]; then
             echo "  🔴 RUNNING: $svc ($count processes)"
             alive=$((alive + 1))
@@ -86,8 +94,8 @@ for svc in $SERVICES; do
     fi
 
     # Step 3: Kill any running instance
-    if pgrep -x "$svc" > /dev/null 2>&1; then
-        killall -9 "$svc" 2>/dev/null
+    if pgrep -f "^/usr/sbin/$svc" > /dev/null 2>&1; then
+        pkill -9 -f "^/usr/sbin/$svc" 2>/dev/null
         echo "[$TIMESTAMP] KILLED: $svc" >> "$LOGFILE"
         killed=$((killed + 1))
     fi
